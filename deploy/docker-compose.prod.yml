@@ -1,0 +1,30 @@
+# Éles futtatás a szerveren: az app + Caddy (automatikus HTTPS a domainhez).
+# Ezt a fájlt a GitHub Actions másolja a szerverre; kézzel nem kell szerkeszteni.
+services:
+  app:
+    image: ${IMAGE:-ghcr.io/mrcapslock2-ctrl/kozlony-figyelo:latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - ./data:/data
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

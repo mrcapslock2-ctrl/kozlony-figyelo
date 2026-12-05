@@ -1,0 +1,9 @@
+Archivo – Copyright 2019 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)
+Source Serif 4 – Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+
+Both fonts are licensed under the SIL Open Font License, Version 1.1.
+https://openfontlicense.org
+
+The TTF files here were instantiated from the variable/static web fonts
+(width and weight fixed, latin + latin-ext subsets merged) for rendering
+share preview images.
