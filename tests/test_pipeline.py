@@ -398,3 +398,38 @@ def test_errors_retried_after_api_key(env, monkeypatch):
     assert dict(db.get(iid))["status"] == "pending"
     worker.run_once()
     assert dict(db.get(iid))["status"] == "done"
+
+
+class _Block:
+    def __init__(self, type, **kw):
+        self.type = type
+        self.__dict__.update(kw)
+
+
+class _FakeClient:
+    """A valódi Anthropic klienst utánozza: tool_choice-ot nem fogad el."""
+    def __init__(self, replies):
+        self.replies, self.calls = list(replies), []
+        self.messages = self
+
+    def create(self, **kw):
+        assert "tool_choice" not in kw, "a modell nem támogatja a kényszerített tool_choice-ot"
+        self.calls.append(kw)
+        return type("Msg", (), {"content": self.replies.pop(0)})()
+
+
+def test_call_without_forced_tool_choice(monkeypatch):
+    tool = {"name": "t", "input_schema": {"type": "object"}}
+    # 1) rendes eszközhívás
+    fc = _FakeClient([[_Block("text", text="Rendben."), _Block("tool_use", name="t", input={"a": 1})]])
+    monkeypatch.setattr(summarizer, "_client", lambda: fc)
+    assert summarizer._call(tool, "x") == {"a": 1}
+    assert "KIZÁRÓLAG" in fc.calls[0]["system"]
+    # 2) szövegben adott JSON
+    fc = _FakeClient([[_Block("text", text='Íme: {"b": 2}')]])
+    monkeypatch.setattr(summarizer, "_client", lambda: fc)
+    assert summarizer._call(tool, "x") == {"b": 2}
+    # 3) első válasz használhatatlan -> újrakérés
+    fc = _FakeClient([[_Block("text", text="nem tudom")], [_Block("tool_use", name="t", input={"c": 3})]])
+    monkeypatch.setattr(summarizer, "_client", lambda: fc)
+    assert summarizer._call(tool, "x") == {"c": 3} and len(fc.calls) == 2

@@ -82,18 +82,50 @@ def _client() -> anthropic.Anthropic:
     return anthropic.Anthropic(api_key=key, max_retries=4)
 
 
+def _extract_json(text: str):
+    """Ha a modell szövegben adta a JSON-t, kiolvassuk belőle."""
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end <= start:
+        return None
+    try:
+        return json.loads(text[start:end + 1])
+    except ValueError:
+        return None
+
+
 def _call(tool: dict, user_text: str, max_tokens: int = 16000, system: str | None = None) -> dict:
-    msg = _client().messages.create(
-        model=config.ANTHROPIC_MODEL,
-        max_tokens=max_tokens,
-        system=system or SYSTEM,
-        tools=[tool],
-        tool_choice={"type": "tool", "name": tool["name"]},
-        messages=[{"role": "user", "content": user_text}],
-    )
-    for block in msg.content:
-        if block.type == "tool_use":
-            return block.input
+    """Strukturált válasz kérése egy eszköz (tool) sémája szerint.
+
+    Nem kényszerítjük a tool_choice-szal (nem minden modell támogatja); a rendszer-
+    üzenet írja elő az eszköz használatát. Ha a modell mégis szövegben válaszol, a
+    JSON-t abból olvassuk ki, ha nincs benne, egyszer újra kérjük.
+    """
+    sys_text = (system or SYSTEM) + (
+        f"\n\nA választ KIZÁRÓLAG a(z) `{tool['name']}` eszköz egyetlen meghívásával add meg, "
+        "más szöveg nélkül.")
+    messages: list = [{"role": "user", "content": user_text}]
+    client = _client()
+    for _ in range(2):
+        msg = client.messages.create(
+            model=config.ANTHROPIC_MODEL,
+            max_tokens=max_tokens,
+            system=sys_text,
+            tools=[tool],
+            messages=messages,
+        )
+        text_parts = []
+        for block in msg.content:
+            if block.type == "tool_use" and block.name == tool["name"]:
+                return block.input
+            if block.type == "text":
+                text_parts.append(block.text)
+        parsed = _extract_json("".join(text_parts))
+        if isinstance(parsed, dict):
+            return parsed
+        messages = messages + [
+            {"role": "assistant", "content": msg.content},
+            {"role": "user", "content": f"Kérlek, most hívd meg a(z) `{tool['name']}` eszközt a válasszal."},
+        ]
     raise RuntimeError("A modell nem adott vissza strukturált választ.")
 
 

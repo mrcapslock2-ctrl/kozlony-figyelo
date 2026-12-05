@@ -40,8 +40,8 @@ async def lifespan(app: FastAPI):
 
 def _startup_jobs():
     if config.api_key():
-        # a kulcs nélkül elakadt számok újrapróbálása
-        db.reset_errors(contains="API-kulcs")
+        # új verzió indulásakor minden korábban elakadt szám újrapróbálása
+        db.reset_errors()
     worker.run_once()
     if config.api_key():
         quotes.verify_missing()
