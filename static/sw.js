@@ -1,5 +1,5 @@
 /* Közlöny Figyelő service worker: push értesítések + egyszerű offline héj */
-const CACHE = "kozlony-v4";
+const CACHE = "kozlony-v5";
 const SHELL = ["/", "/style.css", "/app.js", "/icon.svg", "/manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {

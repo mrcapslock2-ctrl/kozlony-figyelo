@@ -203,6 +203,123 @@ function hitHTML(h, opts = {}) {
   </article>`;
 }
 
+/* ---------- tartalomjegyzék: csoportok, szűrés, lenyitható sorok ---------- */
+const COMPACT_FROM = 9;   // ennyi tételtől tömör (lenyitható) a lista
+const GROUP_PREVIEW = 4;  // tömör nézetben csoportonként ennyi látszik elsőre
+const KINDS = [
+  ["torveny", "Törvények", "Törvény", (x) => /törvény/.test(x)],
+  ["kormrend", "Kormányrendeletek", "Korm. rendelet", (x) => /korm/.test(x) && /rendelet/.test(x)],
+  ["rend", "Miniszteri és egyéb rendeletek", "Egyéb rendelet", (x) => /rendelet/.test(x)],
+  ["kormhat", "Kormányhatározatok", "Korm. határozat", (x) => /korm/.test(x) && /határozat/.test(x)],
+  ["hat", "Egyéb határozatok", "Egyéb határozat", (x) => /határozat/.test(x)],
+  ["egyeb", "Egyéb", "Egyéb", () => true],
+];
+const kindOf = (t) => {
+  const tip = (t.tipus || "").toLowerCase(), az = (t.azonosito || "").toLowerCase();
+  return (KINDS.find(([, , , f]) => tip && f(tip)) || KINDS.find(([, , , f]) => f(az)))[0];
+};
+const fold = (x) => (x || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+
+function tocItemHTML(it, t, i, compact) {
+  const major = (t.fontossag || 1) >= 3;
+  const date = t.hatalyba_datum ? `<span class="tag">Hatályos: ${esc(fmtShort(t.hatalyba_datum))}</span>` : "";
+  const body = `
+    <p class="desc">${esc(t.leiras)}</p>
+    ${t.erinti ? `<p class="who">Kiket érint: ${esc(t.erinti)}</p>` : ""}
+    ${t.hatalyba || t.hatalyba_datum ? `<p class="who">Hatályba lép: ${t.hatalyba_datum ? `<b>${esc(fmtLong(t.hatalyba_datum))}</b>` : esc(t.hatalyba)}</p>` : ""}
+    ${t.indokolas ? `<div class="whybox">
+      <p class="whybox-h">Miért született ez a jogszabály?</p>
+      <p>${esc(t.indokolas.leiras || "")}</p>
+      <a href="#/kozlony/${t.indokolas.issue_id}/t/${t.indokolas.idx}">A teljes hivatalos indoklás ›</a>
+    </div>` : ""}
+    ${t.jogszabaly ? `<p class="who">Ez a(z) <a href="#/kozlony/${t.jogszabaly.issue_id}/t/${t.jogszabaly.idx}">${esc(t.azonosito)}</a> hivatalos indoklása.</p>` : ""}
+    <div class="item-actions">${shareBtn(`/s/t/${it.id}/${i}`, `${t.azonosito} – ${t.cim}`)}</div>`;
+  const head = `<span class="para" aria-hidden="true">§</span>
+    <div class="head">
+      <div class="ref"><b>${esc(t.azonosito)}</b>${t.oldal ? `<span>${t.oldal}. o.</span>` : ""}</div>
+      <p class="t">${esc(t.cim)}${major ? ` <span class="tag major">jelentős</span>` : ""}${compact ? date : ""}</p>
+    </div>`;
+  const attrs = `id="t${i}" class="${major ? "major" : ""}" data-k="${kindOf(t)}" data-major="${major ? 1 : 0}"
+    data-text="${esc(fold([t.azonosito, t.cim, t.leiras, t.erinti].join(" ")))}"`;
+  return compact
+    ? `<li ${attrs}><details><summary>${head}<span class="chev" aria-hidden="true"></span></summary><div class="body">${body}</div></details></li>`
+    : `<li ${attrs}><div class="row">${head}</div><div class="body">${body}</div></li>`;
+}
+
+function tocHTML(it, items) {
+  const compact = items.length >= COMPACT_FROM;
+  const idx = items.map((t, i) => ({ t, i, k: kindOf(t) }));
+  const groups = KINDS.map(([k, label, short]) => ({ k, label, short, rows: idx.filter((r) => r.k === k) })).filter((g) => g.rows.length);
+  const majors = idx.filter((r) => (r.t.fontossag || 1) >= 3).length;
+  const grouped = compact && groups.length > 1;
+  const list = (rows) => `<ol class="toc${compact ? " compact" : ""}">${rows.map((r) => tocItemHTML(it, r.t, r.i, compact)).join("")}</ol>`;
+  return `<section class="section" id="toc"><h2>Tartalom <small>${items.length} tétel${grouped ? ", fajtánként" : ", a közlöny sorrendjében"}</small></h2>
+    ${compact ? `<div class="toc-tools">
+      <div class="search slim"><input id="tq" type="search" aria-label="Keresés ebben a számban" placeholder="Keresés ebben a számban"></div>
+      <div class="chips scroll" role="group" aria-label="Szűrés">
+        <button data-k="" class="on">Mind <i>${items.length}</i></button>
+        ${majors && majors < items.length ? `<button data-k="major">Jelentős <i>${majors}</i></button>` : ""}
+        ${grouped ? groups.map((g) => `<button data-k="${g.k}" title="${esc(g.label)}">${esc(g.short)} <i>${g.rows.length}</i></button>`).join("") : ""}
+      </div></div>` : ""}
+    <div class="sheet-block">
+      ${grouped ? groups.map((g) => `<div class="grp" data-g="${g.k}">
+          <h3 class="grp-h">${esc(g.label)} <small>${g.rows.length}</small></h3>
+          ${list(g.rows)}
+          ${g.rows.length > GROUP_PREVIEW + 1 ? `<button class="grp-more" type="button">Mind a(z) ${g.rows.length} megjelenítése</button>` : ""}
+        </div>`).join("")
+      : `<div class="grp" data-g="">${list(idx)}${compact && items.length > GROUP_PREVIEW * 2 + 1 ? `<button class="grp-more" type="button">Mind a(z) ${items.length} megjelenítése</button>` : ""}</div>`}
+      <p class="toc-empty" hidden>Nincs ilyen tétel ebben a számban.</p>
+    </div>
+    ${compact ? `<button class="linkbtn" id="toc-open" type="button">Minden tétel kinyitása</button>` : ""}
+  </section>`;
+}
+
+function bindToc() {
+  const sec = $("#toc");
+  if (!sec || !sec.querySelector(".toc.compact")) return;
+  let kind = "";
+  const apply = () => {
+    const q = fold($("#tq").value.trim());
+    const filtering = !!(q || kind);
+    let total = 0;
+    sec.querySelectorAll(".grp").forEach((g) => {
+      const limit = g.dataset.g ? GROUP_PREVIEW : GROUP_PREVIEW * 2;
+      let n = 0, matched = 0;
+      const lis = [...g.querySelectorAll("li")];
+      lis.forEach((li) => {
+        const ok = (!kind || (kind === "major" ? li.dataset.major === "1" : li.dataset.k === kind)) && (!q || li.dataset.text.includes(q));
+        if (ok) matched++;
+        const cut = !filtering && !g.classList.contains("all") && lis.length > limit + 1 && n >= limit;
+        li.hidden = !ok || cut;
+        if (ok) n++;
+      });
+      g.hidden = matched === 0;
+      const more = g.querySelector(".grp-more");
+      if (more) more.hidden = filtering || g.classList.contains("all");
+      total += matched;
+    });
+    sec.querySelector(".toc-empty").hidden = total > 0;
+  };
+  let t;
+  $("#tq").addEventListener("input", () => { clearTimeout(t); t = setTimeout(apply, 120); });
+  sec.querySelectorAll(".chips button").forEach((b) => b.addEventListener("click", () => {
+    kind = b.dataset.k;
+    sec.querySelectorAll(".chips button").forEach((x) => x.classList.toggle("on", x === b));
+    apply();
+  }));
+  sec.querySelectorAll(".grp-more").forEach((b) => b.addEventListener("click", () => { b.closest(".grp").classList.add("all"); apply(); }));
+  $("#toc-open").addEventListener("click", (e) => {
+    const ds = [...sec.querySelectorAll("li:not([hidden]) details")];
+    const open = !ds.every((d) => d.open);
+    if (open) sec.querySelectorAll(".grp").forEach((g) => g.classList.add("all"));
+    apply();
+    sec.querySelectorAll("li:not([hidden]) details").forEach((d) => (d.open = open));
+    e.target.textContent = open ? "Minden tétel becsukása" : "Minden tétel kinyitása";
+  });
+  apply();
+  return (li) => { li.closest(".grp")?.classList.add("all"); apply(); const d = li.querySelector("details"); if (d) d.open = true; };
+}
+
 /* ---------- részletes nézet ---------- */
 async function renderDetail(id, focus) {
   view.innerHTML = skeleton(2);
@@ -223,34 +340,15 @@ async function renderDetail(id, focus) {
     ${s ? `<h1 class="lede">${esc(s.cimsor)}</h1>` : statusLine(it)}
     ${it.type === "Indokolások Tára" ? `<p class="muted small">Az Indokolások Tára a jogszabályok hivatalos indoklásait közli: a jogalkotó itt írja le, miért hozta az adott szabályt. Az indoklások a jogszabálynál is megjelennek, „Miért született ez a jogszabály?” címmel.</p>` : ""}
 
+    ${s?.fontos?.length ? `<section class="section"><h2>Röviden</h2>
+      <div class="sheet-block"><ul class="points">${s.fontos.map((f) => `<li>${esc(f)}</li>`).join("")}</ul></div></section>` : ""}
+
     ${hits.length ? `<section class="section"><h2>Ígéretekkel összevetve <small>${hits.length} találat</small></h2>
       ${hits.map((h, i) => hitHTML(h, { issueId: it.id, idx: i, anchor: `h${i}` })).join("")}</section>`
       : it.promise_check?.ellenorzott_igeretek ? `<p class="muted small">${it.promise_check.ellenorzott_igeretek} figyelt ígérettel összevetve: nincs ellentmondás vagy teljesítés.</p>` : ""}
 
-    ${items.length ? `<section class="section"><h2>Tartalom <small>${items.length} tétel, a közlöny sorrendjében</small></h2>
-      <div class="sheet-block"><ol class="toc">
-      ${items.map((t, i) => `<li id="t${i}" class="${(t.fontossag || 1) >= 3 ? "major" : ""}">
-        <span class="para" aria-hidden="true">§</span>
-        <div>
-          <div class="ref"><b>${esc(t.azonosito)}</b>${t.oldal ? `<span>${t.oldal}. o.</span>` : ""}</div>
-          <p class="t">${esc(t.cim)}</p>
-          <p class="desc">${esc(t.leiras)}</p>
-          ${t.erinti ? `<p class="who">Kiket érint: ${esc(t.erinti)}</p>` : ""}
-          ${t.hatalyba || t.hatalyba_datum ? `<p class="who">Hatályba lép: ${t.hatalyba_datum ? `<b>${esc(fmtLong(t.hatalyba_datum))}</b>` : esc(t.hatalyba)}</p>` : ""}
-          ${t.indokolas ? `<div class="whybox">
-            <p class="whybox-h">Miért született ez a jogszabály?</p>
-            <p>${esc(t.indokolas.leiras || "")}</p>
-            <a href="#/kozlony/${t.indokolas.issue_id}/t/${t.indokolas.idx}">A teljes hivatalos indoklás ›</a>
-          </div>` : ""}
-          ${t.jogszabaly ? `<p class="who">Ez a(z) <a href="#/kozlony/${t.jogszabaly.issue_id}/t/${t.jogszabaly.idx}">${esc(t.azonosito)}</a> hivatalos indoklása.</p>` : ""}
-          <div class="item-actions">
-            ${shareBtn(`/s/t/${it.id}/${i}`, `${t.azonosito} – ${t.cim}`)}
-          </div>
-        </div></li>`).join("")}
-      </ol></div></section>` : ""}
+    ${items.length ? tocHTML(it, items) : ""}
 
-    ${s?.fontos?.length ? `<section class="section"><h2>Röviden</h2>
-      <div class="sheet-block"><ul class="points">${s.fontos.map((f) => `<li>${esc(f)}</li>`).join("")}</ul></div></section>` : ""}
     ${s?.osszefoglalo ? `<section class="section"><h2>Áttekintés</h2><div class="sheet-block"><p class="prose">${esc(s.osszefoglalo)}</p></div></section>` : ""}
 
     <div class="actions">
@@ -264,8 +362,10 @@ async function renderDetail(id, focus) {
     try { await api(`/api/issues/${id}/reprocess`, { method: "POST" }); toast("Az összefoglaló újrakészítése elindult"); }
     catch (e) { toast(e.message); }
   });
+  const reveal = bindToc();
   const target = focus && document.getElementById(focus);
   if (target) {
+    if (reveal && target.matches("#toc li")) reveal(target);
     target.classList.add("focus");
     target.scrollIntoView({ block: "center" });
   } else window.scrollTo(0, 0);
