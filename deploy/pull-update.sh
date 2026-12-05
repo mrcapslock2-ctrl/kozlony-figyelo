@@ -4,6 +4,14 @@
 # FORCE=1: akkor is telepít, ha nincs új verzió.
 set -euo pipefail
 
+# saját másolatból fut, mert a frissítés közben ezt a fájlt is lecserélheti
+if [ -z "${KF_SELF_COPY:-}" ]; then
+  self="$(mktemp /tmp/kozlony-update.XXXXXX)"
+  cp "$0" "$self"
+  KF_SELF_COPY=1 exec bash "$self" "$@"
+fi
+trap 'rm -f "$0"' EXIT
+
 BASE=/opt/kozlony-figyelo
 SRC="$BASE/src"
 CONF="$BASE/config.env"
@@ -16,6 +24,12 @@ flock -n 9 || { echo "Már fut egy frissítés."; exit 0; }
 git -C "$SRC" fetch -q origin "$BRANCH"
 remote="$(git -C "$SRC" rev-parse "origin/$BRANCH")"
 current="$(cat "$STATE" 2>/dev/null || true)"
+# ha a közös Caddyfile-ból (pl. kézi szerkesztéskor) kikerült a blokkunk, telepítsük újra
+cf="$(cat "$BASE/run/.caddyfile-path" 2>/dev/null || true)"
+if [ -n "$cf" ] && [ -f "$cf" ] && ! grep -q '^# >>> kozlony-figyelo' "$cf"; then
+  echo "==> A kozlony-figyelo blokk hiányzik a Caddyfile-ból – visszaállítom."
+  FORCE=1
+fi
 if [ -z "${FORCE:-}" ]; then
   [ "$remote" = "$current" ] && exit 0
   # egy már egyszer elbukott verziót nem próbálunk újra 2 percenként (FORCE=1 felülírja)

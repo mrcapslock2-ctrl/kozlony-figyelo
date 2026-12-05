@@ -11,7 +11,7 @@
 #
 # Bemenet (környezeti változók): IMAGE, DOMAIN, GHCR_USER, GHCR_TOKEN (vagy LOCAL_IMAGE=1), COMPOSE_B64, CADDY_B64,
 # app-beállítások (ANTHROPIC_API_KEY, ADMIN_TOKEN, NTFY_TOPIC, CONTACT_EMAIL, ANTHROPIC_MODEL, EXTRA_ENV),
-# opcionális: WEB_MODE (auto|nginx|apache|caddy|none), APP_PORT (alap: 8740).
+# opcionális: WEB_MODE (auto|nginx|apache|caddy|caddy-docker|none), APP_PORT (alap: 8740).
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-$HOME/kozlony-figyelo}"
@@ -47,6 +47,16 @@ listener() { # ki figyel a megadott porton? folyamatnév, "?" ha foglalt, de nem
   echo "${name:-?}"
 }
 our_caddy_running() { $DOCKER ps --format '{{.Names}}' 2>/dev/null | grep -q '^kozlony-figyelo-caddy'; }
+shared_caddy() { # egy MÁSIK projekt Caddy-konténere, amely a 80-as portot publikálja
+  local c
+  for c in $($DOCKER ps --format '{{.Names}}' 2>/dev/null); do
+    case "$c" in kozlony-figyelo-*) continue ;; esac
+    if $DOCKER port "$c" 2>/dev/null | grep -qE '^80/tcp' && \
+       $DOCKER inspect -f '{{.Config.Image}}' "$c" 2>/dev/null | grep -qi 'caddy'; then
+      echo "$c"; return 0
+    fi
+  done
+}
 
 if [ "$WEB_MODE" = "auto" ]; then
   p80="$(listener 80)"; p443="$(listener 443)"; who="${p80:-$p443}"
@@ -55,8 +65,9 @@ if [ "$WEB_MODE" = "auto" ]; then
     "?")                fail "A 80/443-as port foglalt, de nem látom, melyik program használja (kevés jogosultság). Használj root vagy jelszó nélküli sudo-s felhasználót, vagy add meg a WEB_MODE változót." ;;
     nginx*)             WEB_MODE="nginx" ;;
     apache2*|httpd*)    WEB_MODE="apache" ;;
-    docker-proxy*)      if our_caddy_running; then WEB_MODE="caddy"; else
-                          fail "A 80/443-as portot egy másik Docker-konténer használja. Állítsd be a WEB_MODE változót (nginx/apache/none), vagy szólj."; fi ;;
+    docker-proxy*)      if our_caddy_running; then WEB_MODE="caddy"
+                        elif [ -n "$(shared_caddy)" ]; then WEB_MODE="caddy-docker"
+                        else fail "A 80/443-as portot egy másik Docker-konténer használja (nem Caddy). Állítsd be a WEB_MODE változót (nginx/apache/none), vagy szólj."; fi ;;
     caddy*)             fail "A szerveren Caddy fut. Add hozzá a Caddyfile-hoz:  $DOMAIN { reverse_proxy 127.0.0.1:$APP_PORT }  majd állítsd a WEB_MODE változót 'none'-ra." ;;
     *)                  fail "Ismeretlen webszerver figyel a 80/443-as porton ($who). A többi oldal védelmében megállok. Állítsd a WEB_MODE változót 'none'-ra, és irányítsd a domaint a 127.0.0.1:$APP_PORT címre." ;;
   esac
@@ -68,7 +79,24 @@ domain_used_elsewhere() { # $1 = konfigurációs könyvtár, $2 = a saját fájl
   $SUDO grep -rlsE "^[^#]*(server_name|ServerName|ServerAlias)[[:space:]].*(^|[[:space:]])${DOMAIN//./\\.}([[:space:];]|$)" "$1" 2>/dev/null \
     | grep -v -F "$2" | grep -v '/sites-enabled/kozlony-figyelo' | head -n1 || true
 }
+CBEGIN="# >>> kozlony-figyelo: automatikusan kezelt blokk – a telepítő írja, kézzel ne szerkeszd"
+CEND="# <<< kozlony-figyelo"
+if [ "$WEB_MODE" = "caddy-docker" ]; then
+  CADDY_C="${CADDY_CONTAINER:-$(shared_caddy)}"
+  [ -n "$CADDY_C" ] || fail "Nem találom a meglévő Caddy-konténert."
+  CADDYFILE="$($DOCKER inspect -f '{{range .Mounts}}{{if eq .Destination "/etc/caddy/Caddyfile"}}{{.Source}}{{end}}{{end}}' "$CADDY_C")"
+  { [ -n "$CADDYFILE" ] && [ -f "$CADDYFILE" ]; } || fail "A(z) $CADDY_C Caddyfile-ja nem egy szerveren lévő fájl – kézi beállítás kell."
+  PROXY_NET="$($DOCKER inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{println}}{{end}}' "$CADDY_C" | grep -v '^$' | head -n1)"
+  [ -n "$PROXY_NET" ] || fail "Nem találom a(z) $CADDY_C hálózatát."
+  log "Meglévő Caddy: $CADDY_C, beállítás: $CADDYFILE, hálózat: $PROXY_NET"
+fi
+caddy_outside_block() { sed "/^# >>> kozlony-figyelo/,/^# <<< kozlony-figyelo/d" "$CADDYFILE"; }
+
 case "$WEB_MODE" in
+  caddy-docker)
+    if caddy_outside_block | grep -qE "(^|[[:space:],])${DOMAIN//./\\.}([[:space:],{]|$)"; then
+      other="$CADDYFILE"
+    else other=""; fi ;;
   nginx)  other="$(domain_used_elsewhere "$ETC/nginx" "kozlony-figyelo.conf")" ;;
   apache) other="$(domain_used_elsewhere "$ETC/apache2" "kozlony-figyelo.conf")$(domain_used_elsewhere "$ETC/httpd" "kozlony-figyelo.conf")" ;;
   *)      other="" ;;
@@ -101,7 +129,16 @@ umask 022
 printf 'IMAGE=%s\nDOMAIN=%s\nAPP_PORT=%s\n' "$IMAGE" "$DOMAIN" "$APP_PORT" > .deploy-env
 PROFILE=""
 [ "$WEB_MODE" = "caddy" ] && PROFILE="--profile caddy"
-compose() { $DOCKER compose --env-file .deploy-env $PROFILE "$@"; }
+FILES="-f docker-compose.yml"
+if [ "$WEB_MODE" = "caddy-docker" ]; then
+  # az app csatlakozik a meglévő Caddy hálózatához (ahogy a többi app is)
+  printf 'services:\n  app:\n    networks: [default, proxy]\nnetworks:\n  proxy:\n    external: true\n    name: %s\n' "$PROXY_NET" > docker-compose.proxy.yml
+  FILES="$FILES -f docker-compose.proxy.yml"
+else
+  rm -f docker-compose.proxy.yml
+fi
+# shellcheck disable=SC2086
+compose() { $DOCKER compose --env-file .deploy-env $FILES $PROFILE "$@"; }
 
 # ---------------------------------------------------------------- app indítása
 if [ -n "${LOCAL_IMAGE:-}" ]; then
@@ -229,6 +266,38 @@ server {
       log "Apache-oldal hozzáadva: $target"
     fi
     issue_cert apache
+    ;;
+  caddy-docker)
+    block="$CBEGIN
+$DOMAIN {
+	encode zstd gzip
+	reverse_proxy kozlony-figyelo-app-1:8000
+}
+$CEND"
+    current_block="$(sed -n "/^# >>> kozlony-figyelo/,/^# <<< kozlony-figyelo/p" "$CADDYFILE")"
+    if [ "$current_block" = "$block" ]; then
+      log "A Caddy-beállítás már tartalmazza a kozlony-figyelo blokkot."
+    else
+      backup="$CADDYFILE.bak-$(date +%Y%m%d%H%M%S)"
+      cp -p "$CADDYFILE" "$backup"
+      log "Caddyfile mentése: $backup"
+      newconf="$(caddy_outside_block; printf '%s\n' "$block")"
+      # helyben írjuk felül (ugyanaz a fájl marad – a konténer így látja a változást)
+      printf '%s\n' "$newconf" > "$CADDYFILE"
+      if ! $DOCKER exec "$CADDY_C" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/tmp/kozlony-caddy.log 2>&1; then
+        cat "$backup" > "$CADDYFILE"
+        tail -n 20 /tmp/kozlony-caddy.log >&2
+        fail "A Caddy ellenőrzése hibát jelzett – az eredeti beállítást visszaállítottam, a többi oldal változatlanul fut."
+      fi
+      if ! $DOCKER exec "$CADDY_C" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/tmp/kozlony-caddy.log 2>&1; then
+        cat "$backup" > "$CADDYFILE"
+        $DOCKER exec "$CADDY_C" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 || true
+        tail -n 20 /tmp/kozlony-caddy.log >&2
+        fail "A Caddy újratöltése nem sikerült – az eredeti beállítást visszaállítottam."
+      fi
+      log "Caddy újratöltve (leállás nélkül): $DOMAIN -> kozlony-figyelo-app-1:8000. A HTTPS-tanúsítványt a Caddy kéri."
+    fi
+    echo "$CADDYFILE" > .caddyfile-path
     ;;
   caddy)
     log "Nincs más webszerver a 80/443-as porton – a beépített Caddy szolgálja ki a domaint (automatikus HTTPS)."
