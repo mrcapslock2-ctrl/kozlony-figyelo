@@ -385,3 +385,16 @@ def test_api_key_from_ui(env, monkeypatch):
         assert client.post("/api/settings/api-key", json={"key": good + "b"}).status_code == 401
         assert client.post("/api/settings/api-key", json={"key": good + "b"}, headers={"X-Admin-Token": "titok"}).status_code == 200
     config.API_KEY_FILE.unlink(missing_ok=True)
+
+
+def test_errors_retried_after_api_key(env, monkeypatch):
+    from app import config
+    env["feed"] = rss(("Magyar Közlöny", 197, "Tue, 08 Dec 2026 18:00:00"))
+    worker.check_feed()
+    iid = db.list_issues()[0]["id"]
+    db.update(iid, status="error", error="Nincs megadva a Claude API-kulcs (a felületen: 🔔 → Claude API-kulcs).")
+    db.add_issue({"guid": "x2", "title": "Más hiba", "type": "Magyar Közlöny", "pub_date": "2026-12-01"}, status="error")
+    assert db.reset_errors(contains="API-kulcs") == 1
+    assert dict(db.get(iid))["status"] == "pending"
+    worker.run_once()
+    assert dict(db.get(iid))["status"] == "done"

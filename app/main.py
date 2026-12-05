@@ -39,6 +39,9 @@ async def lifespan(app: FastAPI):
 
 
 def _startup_jobs():
+    if config.api_key():
+        # a kulcs nélkül elakadt számok újrapróbálása
+        db.reset_errors(contains="API-kulcs")
     worker.run_once()
     if config.api_key():
         quotes.verify_missing()
@@ -291,6 +294,7 @@ def set_api_key(body: ApiKey, x_admin_token: str | None = Header(None)):
     if config.ANTHROPIC_API_KEY:
         raise HTTPException(409, "A kulcs a szerver beállításaiban van megadva, ott módosítható.")
     config.save_api_key(key)
+    db.reset_errors()  # minden korábban elakadt szám újrapróbálása az új kulccsal
     threading.Thread(target=_startup_jobs, daemon=True).start()
     return {"status": "ok"}
 

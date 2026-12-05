@@ -114,6 +114,17 @@ def add_issue(item: dict, status: str = "pending", notify: bool = True):
         )
 
 
+def reset_errors(contains: str | None = None) -> int:
+    """Hibás állapotú számok újra sorba állítása (pl. ha közben megadták az API-kulcsot)."""
+    sql = "UPDATE issues SET status='pending', error=NULL WHERE status='error'"
+    args: tuple = ()
+    if contains:
+        sql += " AND error LIKE ?"
+        args = (f"%{contains}%",)
+    with conn() as c:
+        return c.execute(sql, args).rowcount
+
+
 def pending() -> list[sqlite3.Row]:
     with conn() as c:
         return c.execute(
