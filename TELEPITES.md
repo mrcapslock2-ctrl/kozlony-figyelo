@@ -1,5 +1,28 @@
 # Telepítés a saját szerveredre
 
+## Ajánlott: a szerver maga frissít (nincs szükség kulcsokra a GitHubon)
+
+Egyszer, root-ként a szerveren (pl. a RackForest webes konzoljában):
+
+```
+curl -fsSLo /tmp/kf.sh https://raw.githubusercontent.com/mrcapslock2-ctrl/kozlony-figyelo/main/deploy/install.sh && bash /tmp/kf.sh
+```
+
+A telepítő bekéri a domaint és a Claude API-kulcsot. Beíráskor a kulcs nem látszik, és csak a szerveren tárolódik (`/opt/kozlony-figyelo/config.env`, csak root olvashatja). Utána:
+- az app elindul, a szerver többi oldalának érintése nélkül (lásd lent),
+- a szerver **2 percenként** megnézi, van-e új verzió a `main` ágon, és ha van, frissít,
+- ha egy új verzió nem indul el, **automatikusan visszaáll** az előzőre, és azt a hibás verziót nem próbálja újra.
+
+A frissítések naplója: `journalctl -u kozlony-figyelo-update -n 50`
+
+Kényszerített újratelepítés: `FORCE=1 bash /opt/kozlony-figyelo/src/deploy/pull-update.sh`
+
+---
+
+## Alternatíva: telepítés GitHub Actionsből SSH-n
+
+(Csak akkor kell, ha a fenti helyett ezt választod: állítsd a `DEPLOY_MODE` változót `ssh` értékre.)
+
 Az élesítés automatikus. Amikor a `main` ágra új verzió kerül, a GitHub:
 
 1. lefuttatja a teszteket,

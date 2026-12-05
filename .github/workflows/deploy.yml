@@ -31,9 +31,11 @@ jobs:
       - run: pip install -r requirements.txt pytest reportlab
       - run: pytest -q
 
+  # Alapból a szerver maga húzza le a frissítéseket (deploy/pull-update.sh, 2 percenként),
+  # ezért az alábbi két lépés csak DEPLOY_MODE=ssh változó esetén fut.
   build:
     needs: test
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: vars.DEPLOY_MODE == 'ssh' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -63,7 +65,7 @@ jobs:
     needs: [test, build]
     # a teszt/build kimarad visszaállításkor – ilyenkor is fusson
     if: >-
-      always() && github.ref == 'refs/heads/main' &&
+      always() && vars.DEPLOY_MODE == 'ssh' && github.ref == 'refs/heads/main' &&
       (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && github.event.inputs.version != ''))
     runs-on: ubuntu-latest
     environment: production

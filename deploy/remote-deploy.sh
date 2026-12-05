@@ -9,7 +9,7 @@
 #  - Ha a domain már egy másik oldal konfigurációjában szerepel, megállunk.
 #  - Saját webszervert (Caddy) csak akkor indítunk, ha a 80/443-as port szabad.
 #
-# Bemenet (környezeti változók): IMAGE, DOMAIN, GHCR_USER, GHCR_TOKEN, COMPOSE_B64, CADDY_B64,
+# Bemenet (környezeti változók): IMAGE, DOMAIN, GHCR_USER, GHCR_TOKEN (vagy LOCAL_IMAGE=1), COMPOSE_B64, CADDY_B64,
 # app-beállítások (ANTHROPIC_API_KEY, ADMIN_TOKEN, NTFY_TOPIC, CONTACT_EMAIL, ANTHROPIC_MODEL, EXTRA_ENV),
 # opcionális: WEB_MODE (auto|nginx|apache|caddy|none), APP_PORT (alap: 8740).
 set -euo pipefail
@@ -104,11 +104,15 @@ PROFILE=""
 compose() { $DOCKER compose --env-file .deploy-env $PROFILE "$@"; }
 
 # ---------------------------------------------------------------- app indítása
-log "Bejelentkezés a GitHub csomagtárba…"
-echo "$GHCR_TOKEN" | $DOCKER login ghcr.io -u "$GHCR_USER" --password-stdin >/dev/null
-log "Image letöltése: $IMAGE"
-compose pull
-$DOCKER logout ghcr.io >/dev/null 2>&1 || true
+if [ -n "${LOCAL_IMAGE:-}" ]; then
+  log "Helyben készített image: $IMAGE"
+else
+  log "Bejelentkezés a GitHub csomagtárba…"
+  echo "$GHCR_TOKEN" | $DOCKER login ghcr.io -u "$GHCR_USER" --password-stdin >/dev/null
+  log "Image letöltése: $IMAGE"
+  compose pull
+  $DOCKER logout ghcr.io >/dev/null 2>&1 || true
+fi
 log "Indítás…"
 compose up -d --remove-orphans
 
