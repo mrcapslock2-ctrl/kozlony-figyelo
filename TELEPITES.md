@@ -6,7 +6,16 @@ Az élesítés automatikus. Amikor a `main` ágra új verzió kerül, a GitHub:
 2. elkészíti az app Docker-image-ét,
 3. SSH-n bejelentkezik a szerveredre, és elindítja az új verziót.
 
-A HTTPS-tanúsítványt a Caddy automatikusan kéri és megújítja.
+## A szerver többi oldalát nem érinti
+
+- Az app saját mappában (`~/kozlony-figyelo`), saját Docker-projektként fut, és **csak a szerver saját címén** (`127.0.0.1:8740`) érhető el.
+- Ha a szerveren már fut **nginx vagy Apache**, a telepítő **egyetlen új fájlt** ad hozzá a saját domainedhez (`kozlony-figyelo.conf`). Más oldal beállításaihoz nem nyúl.
+- Újratöltés előtt lefuttatja a webszerver **konfigurációs tesztjét**. Ha az hibát jelez, a saját fájlját visszavonja, és a webszerver **változatlanul fut tovább**.
+- Ha a domain már szerepel egy másik oldal beállításaiban, **semmit nem változtat**, csak megáll, és szól.
+- A HTTPS-tanúsítványt (Let's Encrypt, certbot) **csak az új domainre** kéri.
+- Erőforrás-korlát: az app legfeljebb 1 processzormagot és 768 MB memóriát használhat, így nem lassíthatja a többi oldalt.
+- Saját webszervert (Caddy) csak akkor indít, ha a 80-as és a 443-as port szabad.
+- Ismeretlen webszervernél (pl. lighttpd) megáll, és megmondja, mit kell kézzel beállítani.
 
 Munka közben a változtatások az `elonezet` ágra kerülnek, ezek **nem** települnek. Ha azt írod: „jó, mehet”, a jóváhagyott verzió a `main` ágra kerül, és élesedik.
 
@@ -35,7 +44,7 @@ ssh-copy-id -i kozlony_deploy.pub FELHASZNALO@SZERVER_IP
 
 Ez két fájlt hoz létre. A `kozlony_deploy` a privát kulcs: ennek a tartalma kerül a GitHubra (3. lépés). Utána a fájlt törölheted a gépedről.
 
-A felhasználó lehet `root`, vagy olyan felhasználó, aki a `docker` csoport tagja, vagy jelszó nélkül használhatja a `sudo`-t. Ha a szerveren még nincs Docker, az első telepítés feltelepíti.
+A felhasználó legyen `root`, vagy olyan felhasználó, aki **jelszó nélkül használhatja a `sudo`-t**. Erre azért van szükség, mert a webszerverhez hozzá kell adni az új oldalt. Ha a szerveren még nincs Docker, az első telepítés feltelepíti.
 
 > Kulcs helyett jelszóval is működik: ilyenkor az `SSH_PRIVATE_KEY` helyett az `SSH_PASSWORD` titkot add meg. A kulcs a biztonságosabb.
 
@@ -54,6 +63,13 @@ A tárolóban: **Settings → Secrets and variables → Actions → New reposito
 | `CONTACT_EMAIL` | e-mail-cím a push-szolgáltatók felé | ajánlott |
 | `NTFY_TOPIC` | ntfy témanév, ha az ntfy appot is használnád | nem |
 | `SSH_PORT` | ha nem a 22-es port | nem |
+
+Haladó beállítások (Settings → Secrets and variables → Actions → **Variables** fül):
+
+| Név | Mire jó |
+|---|---|
+| `APP_PORT` | ha a 8740-es port foglalt a szerveren, ide írj egy szabad portot |
+| `WEB_MODE` | alapból `auto` (felismeri). `none`: a webszervert kézzel állítod be, a telepítő csak az appot indítja |
 
 Ezeket csak te látod. Én sem férek hozzájuk.
 
@@ -82,5 +98,8 @@ Ezután: a 🔔 ikonnal bekapcsolod a telefonos értesítéseket. iPhone-on elő
 | Piros X az SSH-lépésnél | Ellenőrizd a `SSH_HOST`, `SSH_USER` és a kulcs értékét; próbáld ki a saját gépedről: `ssh -i kozlony_deploy FELHASZNALO@SZERVER_IP` |
 | Az oldal nem jön be / tanúsítványhiba | A DNS-rekord még nem frissült (akár 1 óra), vagy zárva van a 80-as/443-as port |
 | „az app nem válaszolt” | A futás naplója az utolsó 80 sort mutatja. Küldd el nekem |
+| „a domain már szerepel egy másik oldal beállításaiban” | A domaint már használja egy másik oldal. Válassz másik aldomaint (pl. `kozlony2.…`), vagy szólj |
+| „a konfigurációs teszt hibát jelzett” | A webszerver beállításai már a telepítés előtt is hibásak voltak. A telepítő semmit nem változtatott; a hibaüzenet megmutatja, melyik fájlban van a gond |
+| „A 8740-es port foglalt” | Állíts be másik `APP_PORT` változót |
 
 A szerveren az app a felhasználó saját mappájában, a `~/kozlony-figyelo` könyvtárban fut. Az adatbázis a `~/kozlony-figyelo/data` mappában van: ezt érdemes rendszeresen menteni.

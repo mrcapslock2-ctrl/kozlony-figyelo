@@ -1,5 +1,8 @@
-# Éles futtatás a szerveren: az app + Caddy (automatikus HTTPS a domainhez).
-# Ezt a fájlt a GitHub Actions másolja a szerverre; kézzel nem kell szerkeszteni.
+# Éles futtatás a szerveren. Ezt a fájlt a GitHub Actions másolja fel; kézzel nem kell szerkeszteni.
+# Az app CSAK a szerver saját címén (127.0.0.1) érhető el; kifelé a meglévő webszerver
+# (nginx/Apache) vagy – ha nincs ilyen – a "caddy" profil szolgálja ki.
+name: kozlony-figyelo
+
 services:
   app:
     image: ${IMAGE:-ghcr.io/mrcapslock2-ctrl/kozlony-figyelo:latest}
@@ -9,9 +12,19 @@ services:
       DATA_DIR: /data
     volumes:
       - ./data:/data
+    ports:
+      - "127.0.0.1:${APP_PORT:-8740}:8000"
+    # erőforrás-korlát, hogy a szerver többi oldalát ne lassítsa
+    mem_limit: 768m
+    cpus: "1.0"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
 
+  # Csak akkor indul, ha a szerveren nincs más webszerver a 80/443-as porton
   caddy:
     image: caddy:2-alpine
+    profiles: ["caddy"]
     restart: unless-stopped
     depends_on: [app]
     ports:
@@ -24,6 +37,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    mem_limit: 128m
 
 volumes:
   caddy_data:

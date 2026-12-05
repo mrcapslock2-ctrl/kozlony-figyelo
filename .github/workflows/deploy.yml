@@ -95,10 +95,12 @@ jobs:
         id: ver
         run: |
           v="${{ github.event.inputs.version }}"
-          echo "tag=${v:-${{ github.sha }}}" >> "$GITHUB_OUTPUT"
-          echo "compose=$(base64 -w0 deploy/docker-compose.prod.yml)" >> "$GITHUB_OUTPUT"
-          echo "caddy=$(base64 -w0 deploy/Caddyfile)" >> "$GITHUB_OUTPUT"
-          echo "script=$(base64 -w0 deploy/remote-deploy.sh)" >> "$GITHUB_OUTPUT"
+          {
+            echo "tag=${v:-${{ github.sha }}}"
+            echo "compose=$(base64 -w0 deploy/docker-compose.prod.yml)"
+            echo "caddy=$(base64 -w0 deploy/Caddyfile)"
+            echo "script=$(base64 -w0 deploy/remote-deploy.sh)"
+          } >> "$GITHUB_OUTPUT"
       - name: Telepítés a szerverre
         uses: appleboy/ssh-action@v1.2.0
         env:
@@ -115,6 +117,8 @@ jobs:
           CONTACT_EMAIL: ${{ secrets.CONTACT_EMAIL }}
           ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
           EXTRA_ENV: ${{ vars.EXTRA_ENV }}
+          WEB_MODE: ${{ vars.WEB_MODE || 'auto' }}
+          APP_PORT: ${{ vars.APP_PORT || '8740' }}
         with:
           host: ${{ secrets.SSH_HOST }}
           port: ${{ secrets.SSH_PORT || 22 }}
@@ -122,7 +126,7 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           password: ${{ secrets.SSH_PASSWORD }}
           command_timeout: 20m
-          envs: IMAGE,DOMAIN,GHCR_USER,GHCR_TOKEN,COMPOSE_B64,CADDY_B64,SCRIPT_B64,ANTHROPIC_API_KEY,ADMIN_TOKEN,NTFY_TOPIC,CONTACT_EMAIL,ANTHROPIC_MODEL,EXTRA_ENV
+          envs: IMAGE,DOMAIN,GHCR_USER,GHCR_TOKEN,COMPOSE_B64,CADDY_B64,SCRIPT_B64,ANTHROPIC_API_KEY,ADMIN_TOKEN,NTFY_TOPIC,CONTACT_EMAIL,ANTHROPIC_MODEL,EXTRA_ENV,WEB_MODE,APP_PORT
           script: |
             echo "$SCRIPT_B64" | base64 -d > /tmp/kozlony-deploy.sh
             bash /tmp/kozlony-deploy.sh
