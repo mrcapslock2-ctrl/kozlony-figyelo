@@ -55,6 +55,14 @@
         <p class="muted">Telepítsd az ntfy appot, és iratkozz fel erre a témára:</p>
         <code id="ntfy-topic"></code>
       </div>
+      <div id="apikey-box" hidden>
+        <h3>Claude API-kulcs</h3>
+        <p class="muted">Az összefoglalókhoz szükséges. Létrehozás: console.anthropic.com → API Keys → Create Key. A kulcs csak a szerveren tárolódik.</p>
+        <div class="btnrow">
+          <input id="apikey" type="password" autocomplete="off" placeholder="sk-ant-…" style="flex:1;min-width:0;font:inherit;padding:10px 12px;border-radius:6px;border:1px solid var(--rule);background:var(--paper);color:var(--ink)">
+          <button type="button" id="apikey-save" class="btn primary">Mentés</button>
+        </div>
+      </div>
       <h3>Figyelés</h3>
       <p id="status-text" class="muted"></p>
       <div class="btnrow">

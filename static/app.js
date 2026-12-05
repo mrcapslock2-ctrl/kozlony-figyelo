@@ -571,7 +571,8 @@ async function openSettings() {
     const next = st.next_check ? new Date(st.next_check).toLocaleTimeString("hu-HU", { hour: "2-digit", minute: "2-digit" }) : "–";
     $("#status-text").innerHTML =
       `Figyelt kiadvány: ${esc(st.watch_types.join(", "))}. ${st.poll_minutes} percenként ellenőrzünk, legközelebb ${next}-kor.` +
-      (st.ai_configured ? "" : `<br><b style="color:var(--red)">Nincs beállítva az AI API-kulcs, ezért nem készül összefoglaló.</b>`);
+      (st.ai_configured ? "" : `<br><b style="color:var(--red)">Nincs megadva a Claude API-kulcs, ezért még nem készül összefoglaló.</b>`);
+    $("#apikey-box").hidden = st.ai_configured;
     if (st.ntfy_topic) {
       $("#ntfy-box").hidden = false;
       $("#ntfy-topic").textContent = `${st.ntfy_server}/${st.ntfy_topic}`;
@@ -580,6 +581,18 @@ async function openSettings() {
 }
 
 $("#bell").addEventListener("click", openSettings);
+$("#apikey-save").addEventListener("click", async () => {
+  const key = $("#apikey").value.trim();
+  if (!key) { toast("Illeszd be a kulcsot"); return; }
+  try {
+    await api("/api/settings/api-key", { method: "POST", body: JSON.stringify({ key }) });
+    $("#apikey").value = "";
+    toast("Kulcs elmentve – az első összefoglalók néhány percen belül elkészülnek");
+    openSettings();
+  } catch (e) { toast(e.message); }
+});
+// ha még nincs kulcs, induláskor rögtön a beállítás-ablak nyílik
+api("/api/status").then((st) => { if (!st.ai_configured) openSettings(); }).catch(() => {});
 $("#push-on").addEventListener("click", enablePush);
 $("#push-off").addEventListener("click", disablePush);
 $("#push-test").addEventListener("click", async () => {

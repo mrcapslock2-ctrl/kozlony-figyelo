@@ -40,7 +40,7 @@ async def lifespan(app: FastAPI):
 
 def _startup_jobs():
     worker.run_once()
-    if config.ANTHROPIC_API_KEY:
+    if config.api_key():
         quotes.verify_missing()
         if config.STATEMENTS_ENABLED:
             statements.run_once()
@@ -128,7 +128,7 @@ def status():
         "watch_types": config.WATCH_TYPES,
         "poll_minutes": config.POLL_MINUTES,
         "next_check": job.next_run_time.isoformat() if job and job.next_run_time else None,
-        "ai_configured": bool(config.ANTHROPIC_API_KEY),
+        "ai_configured": bool(config.api_key()),
         "ntfy_topic": config.NTFY_TOPIC or None,
         "ntfy_server": config.NTFY_SERVER,
         "admin_protected": bool(config.ADMIN_TOKEN),
@@ -178,7 +178,7 @@ def create_promise(p: Promise, x_admin_token: str | None = Header(None)):
     data.setdefault("szoveg", data.get("idezet"))
     data["idezet_ellenorizve"] = 0
     pid = db.add_promise(data)
-    if data.get("forras_url") and config.ANTHROPIC_API_KEY:
+    if data.get("forras_url") and config.api_key():
         threading.Thread(target=quotes.verify_promise, args=(pid,), daemon=True).start()
     return {"id": pid}
 
@@ -273,6 +273,26 @@ def promise_recheck(issue_id: int | None = None, x_admin_token: str | None = Hea
     threading.Thread(target=worker.recheck_promises,
                      args=([issue_id] if issue_id else None,), daemon=True).start()
     return {"status": "started"}
+
+
+class ApiKey(BaseModel):
+    key: str
+
+
+@app.post("/api/settings/api-key")
+def set_api_key(body: ApiKey, x_admin_token: str | None = Header(None)):
+    """Claude API-kulcs megadása a felületen. Az első beállításhoz nem kell admin token
+    (ilyenkor még nincs kulcs); a meglévő kulcs cseréjéhez igen."""
+    if config.api_key():
+        _admin(x_admin_token)
+    key = body.key.strip()
+    if not re.fullmatch(r"sk-ant-[A-Za-z0-9_\-]{20,}", key):
+        raise HTTPException(400, "Ez nem Claude API-kulcsnak tűnik (sk-ant- kezdetű kell legyen).")
+    if config.ANTHROPIC_API_KEY:
+        raise HTTPException(409, "A kulcs a szerver beállításaiban van megadva, ott módosítható.")
+    config.save_api_key(key)
+    threading.Thread(target=_startup_jobs, daemon=True).start()
+    return {"status": "ok"}
 
 
 class Subscription(BaseModel):

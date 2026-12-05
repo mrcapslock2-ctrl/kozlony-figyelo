@@ -366,3 +366,22 @@ def test_explanations_inline_not_in_list(env):
     back = issue_api(it)["summary"]["tetelek"][0]
     assert back["jogszabaly"]["issue_id"] == mk
     assert "Indokolások Tára" not in worker.config.NOTIFY_TYPES
+
+
+def test_api_key_from_ui(env, monkeypatch):
+    from app import config
+    from app.main import app
+    monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "")
+    config.API_KEY_FILE.unlink(missing_ok=True)
+    monkeypatch.setattr(config, "ADMIN_TOKEN", "titok")
+    with TestClient(app) as client:
+        assert client.get("/api/status").json()["ai_configured"] is False
+        assert client.post("/api/settings/api-key", json={"key": "nem-kulcs"}).status_code == 400
+        good = "sk-ant-api03-" + "a" * 40
+        assert client.post("/api/settings/api-key", json={"key": good}).status_code == 200  # első: token nélkül
+        assert config.api_key() == good and oct(config.API_KEY_FILE.stat().st_mode)[-3:] == "600"
+        assert client.get("/api/status").json()["ai_configured"] is True
+        # csere már csak admin tokennel
+        assert client.post("/api/settings/api-key", json={"key": good + "b"}).status_code == 401
+        assert client.post("/api/settings/api-key", json={"key": good + "b"}, headers={"X-Admin-Token": "titok"}).status_code == 200
+    config.API_KEY_FILE.unlink(missing_ok=True)

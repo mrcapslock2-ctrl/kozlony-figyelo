@@ -27,7 +27,7 @@ POLL_MINUTES = int(os.getenv("POLL_MINUTES", "15"))
 # Első indításkor ennyi legutóbbi számot dolgoz fel (értesítés nélkül)
 INITIAL_BACKFILL = int(os.getenv("INITIAL_BACKFILL", "3"))
 
-ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")  # elsődleges forrás: környezeti változó
 ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5-5")
 # Egy AI-hívásba küldött szöveg maximális hossza (karakter)
 CHUNK_CHARS = int(os.getenv("CHUNK_CHARS", "120000"))
@@ -47,5 +47,23 @@ NTFY_TOKEN = os.getenv("NTFY_TOKEN", "")
 PUBLIC_URL = os.getenv("PUBLIC_URL", "").rstrip("/")
 # Ha meg van adva, a kézi ellenőrzés/újrafeldolgozás ehhez kötött
 ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "")
+
+API_KEY_FILE = DATA_DIR / "anthropic_api_key"   # a felületen megadott kulcs (csak a szerveren)
+
+
+def api_key() -> str:
+    """Claude API-kulcs: környezeti változó, vagy a felületen megadott, elmentett kulcs."""
+    if ANTHROPIC_API_KEY:
+        return ANTHROPIC_API_KEY
+    try:
+        return API_KEY_FILE.read_text().strip()
+    except OSError:
+        return ""
+
+
+def save_api_key(key: str) -> None:
+    API_KEY_FILE.write_text(key.strip())
+    API_KEY_FILE.chmod(0o600)
+
 
 USER_AGENT = "KozlonyFigyelo/1.0 (+https://github.com/)"

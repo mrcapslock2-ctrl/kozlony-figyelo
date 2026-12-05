@@ -41,9 +41,9 @@ if [ ! -f "$CONF" ]; then
   read -r -p "Domain [kozlony.mpszotar.hu]: " DOMAIN </dev/tty
   DOMAIN="${DOMAIN:-kozlony.mpszotar.hu}"
   read -r -p "Kapcsolattartó e-mail (push-értesítésekhez, Enter = admin@$DOMAIN): " EMAIL </dev/tty
-  echo "Claude API-kulcs (console.anthropic.com → API Keys). Beíráskor nem látszik:"
+  echo "Claude API-kulcs (console.anthropic.com → API Keys). Beíráskor nem látszik."
+  echo "Ha üresen hagyod (Enter), később a weboldalon is megadhatod: 🔔 → Claude API-kulcs."
   read -r -s API_KEY </dev/tty; echo
-  [ -n "$API_KEY" ] || { echo "Az API-kulcs nem lehet üres."; exit 1; }
   ADMIN_TOKEN="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)"
   umask 077
   cat > "$CONF" <<EOF

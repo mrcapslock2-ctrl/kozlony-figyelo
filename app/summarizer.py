@@ -76,9 +76,10 @@ REDUCE_TOOL = {
 
 
 def _client() -> anthropic.Anthropic:
-    if not config.ANTHROPIC_API_KEY:
-        raise RuntimeError("Nincs beállítva az ANTHROPIC_API_KEY környezeti változó.")
-    return anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY, max_retries=4)
+    key = config.api_key()
+    if not key:
+        raise RuntimeError("Nincs megadva a Claude API-kulcs (a felületen: 🔔 → Claude API-kulcs).")
+    return anthropic.Anthropic(api_key=key, max_retries=4)
 
 
 def _call(tool: dict, user_text: str, max_tokens: int = 16000, system: str | None = None) -> dict:
